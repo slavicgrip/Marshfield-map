@@ -1054,14 +1054,28 @@
                 const parcelId = props.PARCELID || props.ParcelID || 'N/A';
                 const owner = props.OWNERNME1 || props.PrimaryOwnerName || 'N/A';
 
-                layer.bindPopup(`
+                const parcelPopupHtml = `
                   <div style="font-size: 12px;">
                     <strong>WI Tax Parcel (V12)</strong><br><hr style="margin: 4px 0;">
                     <b>Address:</b> ${address}<br>
                     <b>Parcel ID:</b> ${parcelId}<br>
                     <b>Owner:</b> ${owner}
                   </div>
-                `);
+                `;
+
+                layer.on('click', function(e) {
+                  if (!isMeasuring && activeDrawingPinId === null && !isDrawingUserGeofence && currentUser) {
+                    L.DomEvent.stop(e);
+                    map.fire('click', {
+                      latlng: e.latlng,
+                      layerPoint: e.layerPoint,
+                      containerPoint: e.containerPoint,
+                      originalEvent: e.originalEvent
+                    });
+                  } else {
+                    layer.bindPopup(parcelPopupHtml).openPopup(e.latlng);
+                  }
+                });
 
                 if (address && address !== 'N/A') {
                   layer.bindTooltip(address, {
