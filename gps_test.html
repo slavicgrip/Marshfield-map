@@ -779,17 +779,22 @@
         const adminBtn = document.getElementById("admin-manage-users-btn");
         if (adminBtn) adminBtn.style.display = canManageUsers ? "block" : "none";
 
-        updateZonesPanelUI();
+       updateZonesPanelUI();
         
-        try {
-          const usersSnap = await db.collection("users").get();
+        const canReadAllUsers = ['super_admin', 'Owner', 'Manager', 'Supervisor'].includes(role);
+        if (canReadAllUsers) {
+          try {
+            const usersSnap = await db.collection("users").get();
+            userRolesById = {};
+            usersSnap.forEach(doc => {
+              const u = doc.data();
+              userRolesById[doc.id] = u.role || u.userRole || "User";
+            });
+          } catch (err) {
+            console.warn("Could not load user roles map:", err);
+          }
+        } else {
           userRolesById = {};
-          usersSnap.forEach(doc => {
-            const u = doc.data();
-            userRolesById[doc.id] = u.role || u.userRole || "User";
-          });
-        } catch (err) {
-          console.warn("Could not load user roles map:", err);
         }
 
         // Refresh all existing markers so popups/buttons update with the user's geofences
