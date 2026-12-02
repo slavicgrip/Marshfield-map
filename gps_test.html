@@ -3372,6 +3372,36 @@
     L.DomEvent.disableClickPropagation(kmzPanel);
     L.DomEvent.disableScrollPropagation(kmzPanel);
 
+    function styleKmzLayerGroup(layerGroup) {
+      if (!layerGroup || typeof layerGroup.eachLayer !== 'function') return;
+
+      layerGroup.eachLayer(function(subLayer) {
+        if (typeof subLayer.eachLayer === 'function') {
+          styleKmzLayerGroup(subLayer);
+          return;
+        }
+
+        if (subLayer instanceof L.Polyline) {
+          const currentWeight = Number(subLayer.options?.weight) || 2;
+          const nextWeight = Math.max(currentWeight * 2, 6);
+          subLayer.setStyle({
+            weight: nextWeight,
+            opacity: Math.max(Number(subLayer.options?.opacity) || 0.85, 0.9)
+          });
+
+          if (!subLayer._kmzHitTargetBound) {
+            subLayer._kmzHitTargetBound = true;
+            subLayer.on('mouseover', function() {
+              this.setStyle({ weight: nextWeight + 2 });
+            });
+            subLayer.on('mouseout', function() {
+              this.setStyle({ weight: nextWeight });
+            });
+          }
+        }
+      });
+    }
+
     function toggleKmzLayers() {
       const checkboxes = document.querySelectorAll('.kmz-checkbox');
       checkboxes.forEach(cb => {
@@ -3380,10 +3410,15 @@
         if (cb.checked) {
           if (!kmzLayersCache[layerKey]) {
             const targetLayer = L.kmzLayer();
+            targetLayer.on('load', function(e) {
+              const loadedGroup = e?.layer || targetLayer;
+              styleKmzLayerGroup(loadedGroup);
+            });
             targetLayer.load(kmzFilePaths[layerKey]);
             kmzLayersCache[layerKey] = targetLayer;
             targetLayer.addTo(map);
           } else {
+            styleKmzLayerGroup(kmzLayersCache[layerKey]);
             if (!map.hasLayer(kmzLayersCache[layerKey])) {
               map.addLayer(kmzLayersCache[layerKey]);
             }
