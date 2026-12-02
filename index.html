@@ -3516,6 +3516,7 @@
               return `
                 <span style="display: inline-flex; align-items: center; gap: 4px; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; padding: 2px 6px; border-radius: 4px; font-size: 11px;">
                   <span onclick="previewUserFence('${u.uid}', ${idx})" style="cursor: pointer; text-decoration: underline;" title="Click to preview on map">${badgeIcon} ${fenceName}</span>
+                  ${isPoly ? `<button type="button" onclick="editExistingUserGeofence('${u.uid}', ${idx})" style="background: none; border: none; color: #1d4ed8; cursor: pointer; font-weight: bold; font-size: 11px; padding: 0 2px;" title="Resize or adjust territory points">✎</button>` : ''}
                   <button type="button" onclick="deleteUserGeofence('${u.uid}', ${idx})" style="background: none; border: none; color: #dc2626; cursor: pointer; font-weight: bold; font-size: 11px; padding: 0 2px;" title="Remove territory">✕</button>
                 </span>
               `;
@@ -3600,6 +3601,16 @@
       }
       userObj.role = newRole;
       modifiedUserIds.add(uid);
+    };
+
+    window.editExistingUserGeofence = function(uid, fenceIndex) {
+      const userObj = allManagedUsers.find(u => u.uid === uid);
+      const fence = userObj?.allowedGeofences?.[fenceIndex];
+      if (!fence || !Array.isArray(fence.polygon) || fence.polygon.length < 3) {
+        alert("Only polygon territories can be adjusted point-by-point.");
+        return;
+      }
+      startUserGeofenceDraw(uid, fence, fenceIndex);
     };
 
     window.deleteUserGeofence = function(uid, fenceIndex) {
@@ -3704,10 +3715,33 @@
       document.getElementById("user-management-modal").style.display = "flex";
     };
 
-    window.startUserGeofenceDraw = function(targetUid) {
+    let midpointMarkers = [];
+
+    function createVertexHandleIcon() {
+      return L.divIcon({
+        className: 'geofence-vertex-handle',
+        html: `<div style="width: 14px; height: 14px; background: #ffffff; border: 2.5px solid #2563eb; border-radius: 50%; box-shadow: 0 1px 5px rgba(0,0,0,0.4); cursor: grab;"></div>`,
+        iconSize: [14, 14],
+        iconAnchor: [7, 7]
+      });
+    }
+
+    function createMidpointHandleIcon() {
+      return L.divIcon({
+        className: 'geofence-midpoint-handle',
+        html: `<div style="width: 10px; height: 10px; background: rgba(37, 99, 235, 0.8); border: 1.5px solid #ffffff; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,0.3); cursor: pointer;"></div>`,
+        iconSize: [10, 10],
+        iconAnchor: [5, 5]
+      });
+    }
+
+    window.startUserGeofenceDraw = function(targetUid, existingFence = null, existingFenceIndex = null) {
       geofenceDrawTarget = targetUid;
       isDrawingUserGeofence = true;
-      let drawnCoords = [];
+      let drawnCoords = Array.isArray(existingFence?.polygon)
+        ? existingFence.polygon.map(pt => ({ lat: Number(pt.lat), lng: Number(pt.lng) }))
+        : [];
+      let editingFenceIndex = (typeof existingFenceIndex === 'number') ? existingFenceIndex : null;
 
       document.getElementById("user-management-modal").style.display = "none";
       if (previewGeofenceLayer) {
@@ -3719,42 +3753,144 @@
       if (!banner) {
         banner = document.createElement("div");
         banner.id = "user-geofence-banner";
-        banner.style.cssText = "position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: #1e293b; color: white; padding: 10px 18px; border-radius: 20px; z-index: 4000; box-shadow: 0 4px 12px rgba(0,0,0,0.3); font-size: 13px; display: flex; align-items: center; gap: 10px;";
+        banner.style.cssText = "position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: #1e293b; color: white; padding: 10px 18px; border-radius: 20px; z-index: 4000; box-shadow: 0 4px 12px rgba(0,0,0,0.3); font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; max-width: 95vw;";
         document.body.appendChild(banner);
       }
       banner.innerHTML = `
-        <span>Click map points to outline allowed territory.</span>
-        <button id="finish-user-fence-btn" style="background: #22c55e; color: white; border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-weight: bold;">Done</button>
+        <span>Click map to add points • Drag white handles to reshape • Click blue midpoints to split edge • Right-click/double-click handle to remove</span>
+        <button id="undo-user-fence-btn" style="background: #64748b; color: white; border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer;">Undo Point</button>
+        <button id="finish-user-fence-btn" style="background: #22c55e; color: white; border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-weight: bold;">Save Territory</button>
         <button id="cancel-user-fence-btn" style="background: #ef4444; color: white; border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer;">Cancel</button>
       `;
       banner.style.display = "flex";
 
+      function clearHandles() {
+        userDrawMarkers.forEach(m => map.removeLayer(m));
+        userDrawMarkers = [];
+        midpointMarkers.forEach(m => map.removeLayer(m));
+        midpointMarkers = [];
+      }
+
+      function rebuildHandles() {
+        clearHandles();
+        if (drawnCoords.length === 0) return;
+
+        drawnCoords.forEach((pt, idx) => {
+          const handle = L.marker([pt.lat, pt.lng], {
+            icon: createVertexHandleIcon(),
+            draggable: true,
+            zIndexOffset: 500
+          }).addTo(map);
+
+          handle.bindTooltip(`Point ${idx + 1} (Drag to adjust)`, { direction: 'top', offset: [0, -8] });
+
+          handle.on('drag', function(ev) {
+            const pos = ev.target.getLatLng();
+            drawnCoords[idx] = { lat: pos.lat, lng: pos.lng };
+            syncPolygonLayer(false);
+          });
+
+          handle.on('dragend', function() {
+            syncPolygonLayer(true);
+          });
+
+          const removePoint = function(ev) {
+            L.DomEvent.stopPropagation(ev);
+            drawnCoords.splice(idx, 1);
+            syncPolygonLayer(true);
+          };
+
+          handle.on('contextmenu', removePoint);
+          handle.on('dblclick', removePoint);
+
+          userDrawMarkers.push(handle);
+        });
+
+        const segmentCount = drawnCoords.length >= 3 ? drawnCoords.length : drawnCoords.length - 1;
+        for (let i = 0; i < segmentCount; i++) {
+          const a = drawnCoords[i];
+          const b = drawnCoords[(i + 1) % drawnCoords.length];
+          const midLat = (a.lat + b.lat) / 2;
+          const midLng = (a.lng + b.lng) / 2;
+
+          const midHandle = L.marker([midLat, midLng], {
+            icon: createMidpointHandleIcon(),
+            draggable: false,
+            zIndexOffset: 400
+          }).addTo(map);
+
+          midHandle.bindTooltip('Click to insert point', { direction: 'top', offset: [0, -6] });
+          midHandle.on('click', function(ev) {
+            L.DomEvent.stopPropagation(ev);
+            drawnCoords.splice(i + 1, 0, { lat: midLat, lng: midLng });
+            syncPolygonLayer(true);
+          });
+
+          midpointMarkers.push(midHandle);
+        }
+      }
+
+      function syncPolygonLayer(refreshHandles = true) {
+        const latLngs = drawnCoords.map(c => [c.lat, c.lng]);
+        if (latLngs.length >= 3) {
+          if (userDrawLayer && userDrawLayer instanceof L.Polygon) {
+            userDrawLayer.setLatLngs(latLngs);
+          } else {
+            if (userDrawLayer) map.removeLayer(userDrawLayer);
+            userDrawLayer = L.polygon(latLngs, { color: '#2563eb', weight: 2.5, fillColor: '#3b82f6', fillOpacity: 0.22 }).addTo(map);
+          }
+        } else if (latLngs.length >= 1) {
+          if (userDrawLayer && userDrawLayer instanceof L.Polygon) {
+            map.removeLayer(userDrawLayer);
+            userDrawLayer = null;
+          }
+          if (!userDrawLayer) {
+            userDrawLayer = L.polyline(latLngs, { color: '#2563eb', weight: 2.5, dashArray: '5, 5' }).addTo(map);
+          } else {
+            userDrawLayer.setLatLngs(latLngs);
+          }
+        } else if (userDrawLayer) {
+          map.removeLayer(userDrawLayer);
+          userDrawLayer = null;
+        }
+
+        if (refreshHandles) {
+          rebuildHandles();
+        }
+      }
+
       function onMapClick(e) {
         drawnCoords.push({ lat: e.latlng.lat, lng: e.latlng.lng });
-        const dot = L.circleMarker(e.latlng, { radius: 5, color: '#8e44ad', fillOpacity: 1 }).addTo(map);
-        userDrawMarkers.push(dot);
-
-        const latLngs = drawnCoords.map(c => [c.lat, c.lng]);
-        if (!userDrawLayer) {
-          userDrawLayer = L.polygon(latLngs, { color: '#8e44ad', weight: 2, fillOpacity: 0.25 }).addTo(map);
-        } else {
-          userDrawLayer.setLatLngs(latLngs);
-        }
+        syncPolygonLayer(true);
       }
 
       function cleanup() {
         isDrawingUserGeofence = false;
         map.off('click', onMapClick);
         banner.style.display = "none";
-        userDrawMarkers.forEach(m => map.removeLayer(m));
-        userDrawMarkers = [];
+        clearHandles();
         if (userDrawLayer) {
           map.removeLayer(userDrawLayer);
           userDrawLayer = null;
         }
       }
 
+      if (drawnCoords.length > 0) {
+        syncPolygonLayer(true);
+        if (userDrawLayer && userDrawLayer.getBounds && userDrawLayer.getBounds().isValid()) {
+          map.fitBounds(userDrawLayer.getBounds(), { padding: [40, 40] });
+        }
+      }
+
       map.on('click', onMapClick);
+
+      document.getElementById("undo-user-fence-btn").onclick = (e) => {
+        e.stopPropagation();
+        if (drawnCoords.length > 0) {
+          drawnCoords.pop();
+          syncPolygonLayer(true);
+        }
+      };
 
       document.getElementById("cancel-user-fence-btn").onclick = () => {
         cleanup();
@@ -3779,7 +3915,8 @@
           }
           document.getElementById("user-management-modal").style.display = "flex";
         } else {
-          const zoneName = prompt("Enter a name for this territory:", "Assigned Territory");
+          const defaultName = existingFence?.name || "Assigned Territory";
+          const zoneName = prompt("Enter a name for this territory:", defaultName);
           if (!zoneName) {
             document.getElementById("user-management-modal").style.display = "flex";
             return;
@@ -3788,7 +3925,7 @@
           const avgLat = drawnCoords.reduce((s, p) => s + p.lat, 0) / drawnCoords.length;
           const avgLng = drawnCoords.reduce((s, p) => s + p.lng, 0) / drawnCoords.length;
 
-          const newFence = {
+          const updatedFence = {
             name: zoneName.trim(),
             location: new firebase.firestore.GeoPoint(avgLat, avgLng),
             polygon: drawnCoords,
@@ -3796,8 +3933,15 @@
           };
 
           try {
+            const targetUser = allManagedUsers.find(u => u.uid === geofenceDrawTarget);
+            const currentFences = Array.isArray(targetUser?.allowedGeofences) ? [...targetUser.allowedGeofences] : [];
+            if (editingFenceIndex !== null && editingFenceIndex >= 0 && editingFenceIndex < currentFences.length) {
+              currentFences[editingFenceIndex] = updatedFence;
+            } else {
+              currentFences.push(updatedFence);
+            }
             await db.collection("users").doc(geofenceDrawTarget).update({
-              allowedGeofences: firebase.firestore.FieldValue.arrayUnion(newFence)
+              allowedGeofences: currentFences
             });
             await loadAllUsersForAdmin();
           } catch (err) {
