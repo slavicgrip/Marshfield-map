@@ -312,6 +312,36 @@
     }
     .auth-btn:hover { background-color: #3d566e; border-color: #a0aec0; }
 
+    .pin-mode-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background-color: #34495e;
+      border: 1px solid #4a6278;
+      color: #e2e8f0;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+      min-height: 32px;
+      white-space: nowrap;
+    }
+
+    .pin-mode-toggle input[type="checkbox"] {
+      width: 14px;
+      height: 14px;
+      cursor: pointer;
+      accent-color: #2ecc71;
+    }
+
+    .pin-mode-toggle.active {
+      background-color: #1e3a5f;
+      border-color: #2ecc71;
+      color: #ffffff;
+    }
+
     #map { flex: 1; width: 100%; height: 100%; position: relative; }
 
     /* ZONES PANEL - FLOATING TOP LEFT */
@@ -597,6 +627,10 @@
         <span id="status-dot" class="status-dot" title="Database Connection (Offline/Connecting)"></span>
         <span id="arcgis-status-dot" class="status-dot" style="background-color: #f39c12;" title="ArcGIS / Utility Services (Idle/Connecting)"></span>
       </div>
+      <label id="pin-mode-label" class="pin-mode-toggle" style="display: none;" title="Enable to place or drag pins on the map">
+        <input type="checkbox" id="pin-mode-checkbox" onchange="handlePinModeToggle(this.checked)">
+        <span>Pin Mode</span>
+      </label>
       <button id="auth-btn" class="auth-btn" type="button" onclick="window.openLoginChoiceModal()">Login</button>
     </div>
   </header>
@@ -674,9 +708,36 @@
 
     let currentUser = null;
     let currentUserProfile = null;
+    let pinPlacementEnabled = false;
     let activeMarkers = {}; 
     let searchResultMarker = null;
     let geofenceLayerGroup = L.layerGroup();
+
+    function setPinModeState(enabled) {
+      pinPlacementEnabled = Boolean(enabled && currentUser);
+      const checkbox = document.getElementById("pin-mode-checkbox");
+      const label = document.getElementById("pin-mode-label");
+
+      if (checkbox) checkbox.checked = pinPlacementEnabled;
+      if (label) {
+        label.style.display = currentUser ? "inline-flex" : "none";
+        label.classList.toggle("active", pinPlacementEnabled);
+      }
+
+      if (pinPlacementEnabled && typeof map !== 'undefined') {
+        map.closePopup();
+      }
+
+      Object.keys(activeMarkers).forEach(id => {
+        if (activeMarkers[id] && activeMarkers[id].data) {
+          renderPinMarker(id, activeMarkers[id].data);
+        }
+      });
+    }
+
+    window.handlePinModeToggle = function(checked) {
+      setPinModeState(checked);
+    };
 
     const ROLE_RANK = {
       super_admin: 5,
@@ -722,8 +783,40 @@
     }
 
     function showAppModal(title, message) {
-      alert(title + ": " + message);
+      let modal = document.getElementById("bump-alert-modal");
+      if (!modal) {
+        modal = document.createElement("div");
+        modal.id = "bump-alert-modal";
+        modal.style.cssText = "display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.55); z-index: 5000; justify-content: center; align-items: center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;";
+        modal.innerHTML = `
+          <div style="background: #ffffff; border-radius: 8px; width: 90%; max-width: 360px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25); overflow: hidden; border: 1px solid #e2e8f0;">
+            <div style="background: #2c3e50; color: #ffffff; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 13px; font-weight: 700; letter-spacing: 0.4px;">B.U.M.P.</span>
+              <button type="button" onclick="window.closeBumpAlertModal()" style="background: none; border: none; color: #cbd5e1; font-size: 16px; cursor: pointer; line-height: 1; padding: 2px 4px;">✕</button>
+            </div>
+            <div style="padding: 16px;">
+              <div id="bump-alert-title" style="font-size: 14px; font-weight: 700; color: #1e293b; margin-bottom: 6px;"></div>
+              <div id="bump-alert-message" style="font-size: 13px; color: #334155; line-height: 1.45;"></div>
+              <div style="display: flex; justify-content: flex-end; margin-top: 16px;">
+                <button type="button" onclick="window.closeBumpAlertModal()" style="background: #2563eb; color: #ffffff; border: none; padding: 7px 16px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;">OK</button>
+              </div>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(modal);
+      }
+
+      const titleEl = document.getElementById("bump-alert-title");
+      const msgEl = document.getElementById("bump-alert-message");
+      if (titleEl) titleEl.textContent = title || "Notice";
+      if (msgEl) msgEl.textContent = message || "";
+      modal.style.display = "flex";
     }
+
+    window.closeBumpAlertModal = function() {
+      const modal = document.getElementById("bump-alert-modal");
+      if (modal) modal.style.display = "none";
+    };
 	
     firebase.auth().onAuthStateChanged(async (user) => {
       currentUser = user;
@@ -779,7 +872,8 @@
         const adminBtn = document.getElementById("admin-manage-users-btn");
         if (adminBtn) adminBtn.style.display = canManageUsers ? "block" : "none";
 
-       updateZonesPanelUI();
+        updateZonesPanelUI();
+        setPinModeState(false);
         
         const canReadAllUsers = ['super_admin', 'Owner', 'Manager', 'Supervisor'].includes(role);
         if (canReadAllUsers) {
@@ -853,6 +947,7 @@
         const adminBtn = document.getElementById("admin-manage-users-btn");
         if (adminBtn) adminBtn.style.display = "none";
 
+        setPinModeState(false);
         updateZonesPanelUI();
       }
     });
@@ -1069,8 +1164,12 @@
                 `;
 
                 layer.on('click', function(e) {
-                  if (!isMeasuring && activeDrawingPinId === null && !isDrawingUserGeofence && currentUser) {
+                  if (!isMeasuring && activeDrawingPinId === null && !isDrawingUserGeofence && currentUser && pinPlacementEnabled) {
                     L.DomEvent.stop(e);
+                    if (layer.getPopup()) {
+                      layer.closePopup();
+                      layer.unbindPopup();
+                    }
                     map.fire('click', {
                       latlng: e.latlng,
                       layerPoint: e.layerPoint,
@@ -1401,7 +1500,7 @@
 
     map.on('click', async function(e) {
       if (isMeasuring || activeDrawingPinId !== null || isDrawingUserGeofence) return;
-      if (!currentUser) return;
+      if (!currentUser || !pinPlacementEnabled) return;
       if (!isWithinAllowedGeofences(e.latlng.lat, e.latlng.lng)) {
         showAppModal("Action Blocked", "This location is outside your allowed editing territory.");
         return;
@@ -1924,7 +2023,7 @@
 
       var pinColor = data.color && markerIcons[data.color] ? data.color : 'purple';
       var chosenIcon = markerIcons[pinColor];
-      var isDraggable = !!canEditPin;
+      var isDraggable = !!(canEditPin && pinPlacementEnabled);
 
       var entry = activeMarkers[id];
 
@@ -1958,7 +2057,7 @@
           markerClusterGroup.addLayer(marker);
 
           if (!isWithinAllowedGeofences(newLatLng.lat, newLatLng.lng)) {
-            alert("Action blocked: This location is outside your allowed editing territory.");
+            showAppModal("Action Blocked", "This location is outside your allowed editing territory.");
             e.target.setLatLng([pinLat, pinLng]);
             return;
           }
