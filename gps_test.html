@@ -783,8 +783,40 @@
     }
 
     function showAppModal(title, message) {
-      alert(title + ": " + message);
+      let modal = document.getElementById("bump-alert-modal");
+      if (!modal) {
+        modal = document.createElement("div");
+        modal.id = "bump-alert-modal";
+        modal.style.cssText = "display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.55); z-index: 5000; justify-content: center; align-items: center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;";
+        modal.innerHTML = `
+          <div style="background: #ffffff; border-radius: 8px; width: 90%; max-width: 360px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25); overflow: hidden; border: 1px solid #e2e8f0;">
+            <div style="background: #2c3e50; color: #ffffff; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 13px; font-weight: 700; letter-spacing: 0.4px;">B.U.M.P.</span>
+              <button type="button" onclick="window.closeBumpAlertModal()" style="background: none; border: none; color: #cbd5e1; font-size: 16px; cursor: pointer; line-height: 1; padding: 2px 4px;">✕</button>
+            </div>
+            <div style="padding: 16px;">
+              <div id="bump-alert-title" style="font-size: 14px; font-weight: 700; color: #1e293b; margin-bottom: 6px;"></div>
+              <div id="bump-alert-message" style="font-size: 13px; color: #334155; line-height: 1.45;"></div>
+              <div style="display: flex; justify-content: flex-end; margin-top: 16px;">
+                <button type="button" onclick="window.closeBumpAlertModal()" style="background: #2563eb; color: #ffffff; border: none; padding: 7px 16px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;">OK</button>
+              </div>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(modal);
+      }
+
+      const titleEl = document.getElementById("bump-alert-title");
+      const msgEl = document.getElementById("bump-alert-message");
+      if (titleEl) titleEl.textContent = title || "Notice";
+      if (msgEl) msgEl.textContent = message || "";
+      modal.style.display = "flex";
     }
+
+    window.closeBumpAlertModal = function() {
+      const modal = document.getElementById("bump-alert-modal");
+      if (modal) modal.style.display = "none";
+    };
 	
     firebase.auth().onAuthStateChanged(async (user) => {
       currentUser = user;
@@ -2025,7 +2057,7 @@
           markerClusterGroup.addLayer(marker);
 
           if (!isWithinAllowedGeofences(newLatLng.lat, newLatLng.lng)) {
-            alert("Action blocked: This location is outside your allowed editing territory.");
+            showAppModal("Action Blocked", "This location is outside your allowed editing territory.");
             e.target.setLatLng([pinLat, pinLng]);
             return;
           }
