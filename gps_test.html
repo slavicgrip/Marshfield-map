@@ -343,6 +343,15 @@
     }
 
     #map { flex: 1; width: 100%; height: 100%; position: relative; }
+    #map.pin-mode-active::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border: 5px solid #2ecc71;
+      box-shadow: inset 0 0 14px rgba(46, 204, 113, 0.45);
+      pointer-events: none;
+      z-index: 1001;
+    }
 
     /* ZONES PANEL - FLOATING TOP LEFT */
     .zones-panel {
@@ -717,11 +726,15 @@
       pinPlacementEnabled = Boolean(enabled && currentUser);
       const checkbox = document.getElementById("pin-mode-checkbox");
       const label = document.getElementById("pin-mode-label");
+      const mapEl = document.getElementById("map");
 
       if (checkbox) checkbox.checked = pinPlacementEnabled;
       if (label) {
         label.style.display = currentUser ? "inline-flex" : "none";
         label.classList.toggle("active", pinPlacementEnabled);
+      }
+      if (mapEl) {
+        mapEl.classList.toggle("pin-mode-active", pinPlacementEnabled);
       }
 
       if (pinPlacementEnabled && typeof map !== 'undefined') {
