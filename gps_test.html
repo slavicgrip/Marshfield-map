@@ -724,6 +724,10 @@
         label.classList.toggle("active", pinPlacementEnabled);
       }
 
+      if (pinPlacementEnabled && typeof map !== 'undefined') {
+        map.closePopup();
+      }
+
       Object.keys(activeMarkers).forEach(id => {
         if (activeMarkers[id] && activeMarkers[id].data) {
           renderPinMarker(id, activeMarkers[id].data);
@@ -1128,18 +1132,22 @@
                 `;
 
                 layer.on('click', function(e) {
-  if (!isMeasuring && activeDrawingPinId === null && !isDrawingUserGeofence && currentUser && pinPlacementEnabled) {
-    L.DomEvent.stop(e);
-    map.fire('click', {
-      latlng: e.latlng,
-      layerPoint: e.layerPoint,
-      containerPoint: e.containerPoint,
-      originalEvent: e.originalEvent
-    });
-  } else {
-    layer.bindPopup(parcelPopupHtml).openPopup(e.latlng);
-  }
-});
+                  if (!isMeasuring && activeDrawingPinId === null && !isDrawingUserGeofence && currentUser && pinPlacementEnabled) {
+                    L.DomEvent.stop(e);
+                    if (layer.getPopup()) {
+                      layer.closePopup();
+                      layer.unbindPopup();
+                    }
+                    map.fire('click', {
+                      latlng: e.latlng,
+                      layerPoint: e.layerPoint,
+                      containerPoint: e.containerPoint,
+                      originalEvent: e.originalEvent
+                    });
+                  } else {
+                    layer.bindPopup(parcelPopupHtml).openPopup(e.latlng);
+                  }
+                });
 
                 if (address && address !== 'N/A') {
                   layer.bindTooltip(address, {
