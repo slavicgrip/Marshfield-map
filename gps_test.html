@@ -312,6 +312,36 @@
     }
     .auth-btn:hover { background-color: #3d566e; border-color: #a0aec0; }
 
+    .pin-mode-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background-color: #34495e;
+      border: 1px solid #4a6278;
+      color: #e2e8f0;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+      min-height: 32px;
+      white-space: nowrap;
+    }
+
+    .pin-mode-toggle input[type="checkbox"] {
+      width: 14px;
+      height: 14px;
+      cursor: pointer;
+      accent-color: #2ecc71;
+    }
+
+    .pin-mode-toggle.active {
+      background-color: #1e3a5f;
+      border-color: #2ecc71;
+      color: #ffffff;
+    }
+
     #map { flex: 1; width: 100%; height: 100%; position: relative; }
 
     /* ZONES PANEL - FLOATING TOP LEFT */
@@ -597,6 +627,10 @@
         <span id="status-dot" class="status-dot" title="Database Connection (Offline/Connecting)"></span>
         <span id="arcgis-status-dot" class="status-dot" style="background-color: #f39c12;" title="ArcGIS / Utility Services (Idle/Connecting)"></span>
       </div>
+      <label id="pin-mode-label" class="pin-mode-toggle" style="display: none;" title="Enable to place or drag pins on the map">
+        <input type="checkbox" id="pin-mode-checkbox" onchange="handlePinModeToggle(this.checked)">
+        <span>Pin Mode</span>
+      </label>
       <button id="auth-btn" class="auth-btn" type="button" onclick="window.openLoginChoiceModal()">Login</button>
     </div>
   </header>
@@ -674,9 +708,32 @@
 
     let currentUser = null;
     let currentUserProfile = null;
+    let pinPlacementEnabled = false;
     let activeMarkers = {}; 
     let searchResultMarker = null;
     let geofenceLayerGroup = L.layerGroup();
+
+    function setPinModeState(enabled) {
+      pinPlacementEnabled = Boolean(enabled && currentUser);
+      const checkbox = document.getElementById("pin-mode-checkbox");
+      const label = document.getElementById("pin-mode-label");
+
+      if (checkbox) checkbox.checked = pinPlacementEnabled;
+      if (label) {
+        label.style.display = currentUser ? "inline-flex" : "none";
+        label.classList.toggle("active", pinPlacementEnabled);
+      }
+
+      Object.keys(activeMarkers).forEach(id => {
+        if (activeMarkers[id] && activeMarkers[id].data) {
+          renderPinMarker(id, activeMarkers[id].data);
+        }
+      });
+    }
+
+    window.handlePinModeToggle = function(checked) {
+      setPinModeState(checked);
+    };
 
     const ROLE_RANK = {
       super_admin: 5,
@@ -779,7 +836,8 @@
         const adminBtn = document.getElementById("admin-manage-users-btn");
         if (adminBtn) adminBtn.style.display = canManageUsers ? "block" : "none";
 
-       updateZonesPanelUI();
+        updateZonesPanelUI();
+        setPinModeState(false);
         
         const canReadAllUsers = ['super_admin', 'Owner', 'Manager', 'Supervisor'].includes(role);
         if (canReadAllUsers) {
@@ -853,6 +911,7 @@
         const adminBtn = document.getElementById("admin-manage-users-btn");
         if (adminBtn) adminBtn.style.display = "none";
 
+        setPinModeState(false);
         updateZonesPanelUI();
       }
     });
@@ -1401,7 +1460,7 @@
 
     map.on('click', async function(e) {
       if (isMeasuring || activeDrawingPinId !== null || isDrawingUserGeofence) return;
-      if (!currentUser) return;
+      if (!currentUser || !pinPlacementEnabled) return;
       if (!isWithinAllowedGeofences(e.latlng.lat, e.latlng.lng)) {
         showAppModal("Action Blocked", "This location is outside your allowed editing territory.");
         return;
@@ -1924,7 +1983,7 @@
 
       var pinColor = data.color && markerIcons[data.color] ? data.color : 'purple';
       var chosenIcon = markerIcons[pinColor];
-      var isDraggable = !!canEditPin;
+      var isDraggable = !!(canEditPin && pinPlacementEnabled);
 
       var entry = activeMarkers[id];
 
